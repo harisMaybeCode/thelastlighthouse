@@ -1,5 +1,7 @@
 # The Last Lighthouse
 
+Play it: https://the-last-lighthouse.netlify.app
+
 A slow browser game about paying attention. You keep the light on a small island for thirty nights,
 one night per real day. Each night: climb the stairs, do two chores one at a time, then hold the beam
 on a ship in the fog while you breathe. Rushing scatters the light. Switching to another tab or app
@@ -12,7 +14,7 @@ It is plain HTML, CSS and JavaScript with no build step and no server code. Open
 
     python3 -m http.server 8461
 
-It is hosted on Netlify (settings in `netlify.toml`), and any static host works. Everything runs on the player's machine.
+It is hosted on Netlify, which publishes every push to `main` (settings in `netlify.toml`), and any static host works. Everything runs on the player's machine.
 
 ## The introduction
 
