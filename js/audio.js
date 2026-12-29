@@ -21,7 +21,8 @@
   }
 
   function boot() {
-    ac = new (window.AudioContext || window.webkitAudioContext)();
+    ac = new (window.AudioContext || window.webkitAudioContext)(); if (navigator.audioSession) try { navigator.audioSession.type = 'playback'; } catch (e) { } // heard even with the phone's ring switch off
+    makePlayers();
     const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3; comp.connect(ac.destination);
     master = ac.createGain(); master.gain.value = 0; master.connect(comp);
     const ir = ac.createBuffer(2, ac.sampleRate * 4, ac.sampleRate);
@@ -52,33 +53,46 @@
     s.start(t0, Math.random() * 2); s.stop(t0 + dur + .05);
   }
 
-  /* music */
-  const tracks = {}; let current = null, wantVol = .5;
-  function track(name) {
-    if (tracks[name]) return tracks[name];
-    const a = new Audio('music/' + name + '.mp3'); a.preload = 'auto'; a.volume = 0;
-    const t = tracks[name] = { a, v: 0 };
-    a.addEventListener('ended', () => { t.gap = setTimeout(() => { if (current === name && on && !document.hidden) a.play().catch(() => { }); }, 9000); });
-    return t;
+  /* Music. Phones only let a player start inside a tap, but one that a tap has started once may play again later. So there are two
+     players for the whole game, both woken by the first tap, and their loudness goes through Web Audio because iPhones ignore `volume`. */
+  const SILENCE = 'data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA=='; let players = [], current = null, wantVol = .5;
+  function makePlayers() {
+    players = [0, 1].map(() => {
+      const a = new Audio(), p = { a, v: 0, name: null, awake: false, g: null }; a.preload = 'auto';
+      if (location.protocol !== 'file:') try { p.g = ac.createGain(); p.g.gain.value = 0; ac.createMediaElementSource(a).connect(p.g); p.g.connect(ac.destination); } catch (e) { p.g = null; }
+      a.addEventListener('ended', () => { if (p.name) p.gap = setTimeout(() => { if (current === p.name && on && !document.hidden) a.play().catch(() => { }); }, 9000); }); return p;
+    });
   }
+  function wake() {
+    if (!ac) return; if (ac.state !== 'running' && !resting) ac.resume().catch(() => { });
+    players.forEach(p => { if (p.awake) return; if (p.name) { p.a.play().then(() => p.awake = true).catch(() => { }); return; } p.a.src = SILENCE; p.a.play().then(() => { p.awake = true; if (!p.name) p.a.pause(); }).catch(() => { }); });
+  }
+  let resting = null;
+  ['touchend', 'click', 'keydown'].forEach(k => addEventListener(k, () => { if (!ac) try { boot(); } catch (e) { return; } wake(); }, true));
 
   const A = LH.audio = {
     get muted() { return muted; },
+    get ctx() { return ac; },
+    get playingMusic() { const p = players.find(q => q.name === current); return p && !p.a.paused && p.awake ? current : null; },
     get running() { return !!ac && ac.state === 'running'; },
     start() {
       if (!ac) { try { boot(); } catch (e) { console.error('No sound available:', e); return; } }
-      on = true; ac.resume(); ramp(master.gain, muted ? 0 : .9, 1.2);
+      on = true; wake(); ramp(master.gain, muted ? 0 : .9, 1.2);
     },
     mute(m) { muted = m; if (ac) ramp(master.gain, m || !on ? 0 : .9, .25); },
     /* Fade right down while the player is elsewhere. */
-    away(gone) { if (!ac) return; on = !gone; ramp(master.gain, gone || muted ? 0 : .9, gone ? .15 : 1); if (current) { const a = tracks[current].a; if (gone) a.pause(); else a.play().catch(() => { }); } },
-    music(name, vol) {
-      wantVol = vol == null ? .42 : vol; if (name === current) return; current = name;
-      if (name) { const t = track(name); clearTimeout(t.gap); try { t.a.currentTime = 0; } catch (e) { } t.a.play().catch(() => { }); }
+away(gone) {
+      if (!ac) return; on = !gone; ramp(master.gain, gone || muted ? 0 : .9, gone ? .15 : 1); const p = players.find(q => q.name && q.name === current); clearTimeout(resting); resting = null;
+      if (gone) { if (p) p.a.pause(); resting = setTimeout(() => ac.suspend().catch(() => { }), 400); } else { ac.resume().catch(() => { }); if (p) p.a.play().catch(() => { }); }
+    },
+music(name, vol) {
+      wantVol = vol == null ? .42 : vol; if (name === current || !players.length) return; current = name; if (!name) return;
+      const p = players.find(q => q.name === name) || players.slice().sort((a, b) => a.v - b.v)[0]; clearTimeout(p.gap); if (p.name !== name) { p.name = name; p.v = 0; p.a.src = 'music/' + name + '.mp3'; } else try { p.a.currentTime = 0; } catch (e) { }
+      p.a.play().then(() => p.awake = true).catch(() => { });
     },
     level(name, v, t) { if (ac && ch[name]) ramp(ch[name].g, v, t || .5); },
     tick(dt, s) {
-      for (const k in tracks) { const t = tracks[k], goal = k === current && !muted ? wantVol * (LH.voice && LH.voice.speaking ? .45 : 1) : 0; t.v += (goal - t.v) * Math.min(1, dt * .7); t.a.volume = Math.max(0, Math.min(1, t.v)); if (k !== current && t.v < .004 && !t.a.paused) t.a.pause(); }
+for (const p of players) { const goal = p.name && p.name === current && !muted ? wantVol * (LH.voice && LH.voice.speaking ? .45 : 1) : 0; p.v = Math.max(0, Math.min(1, p.v + (goal - p.v) * Math.min(1, dt * .7))); if (p.g) p.g.gain.value = p.v; else p.a.volume = p.v; if (p.name && p.name !== current && p.v < .004 && !p.a.paused) p.a.pause(); }
       if (!ac || !on) return;
       // the sea swells with the breath
       const b = s.breath, t = s.t, slow = .5 + .5 * Math.sin(t * .42);

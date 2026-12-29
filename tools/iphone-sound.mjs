@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+/* Checks that everything is heard under the iPhone's sound rules, recreated in headless Chrome with a phone-size touch screen:
+   a media element may only start inside a tap (or if a tap already started that same element), its volume cannot be set by script,
+   and Web Audio stays silent until a tap.   node tools/iphone-sound.mjs [url]   (default http://localhost:8461) */
+import { spawn } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
+const base = process.argv[2] || 'http://localhost:8461', sleep = ms => new Promise(r => setTimeout(r, ms)), prof = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-ios-'));
+const RULES = `(()=>{let tap=false;for(const k of ['touchend','click','keydown'])addEventListener(k,()=>{tap=true;setTimeout(()=>tap=false,0)},true);
+ const ok=new WeakSet(),play=HTMLMediaElement.prototype.play;window.SOUND={blocked:[],media:[],voice:0};
+ HTMLMediaElement.prototype.play=function(){const n=(this.currentSrc||this.src).split('/').slice(-2).join('/').slice(0,60);if(!tap&&!ok.has(this)){SOUND.blocked.push(n);return Promise.reject(new DOMException('blocked','NotAllowedError'))}ok.add(this);if(!/^data|wav/.test(n)&&!/^data:/.test(this.src))SOUND.media.push(n);return play.call(this)};
+ Object.defineProperty(HTMLMediaElement.prototype,'volume',{get(){return 1},set(){}});
+ const resume=AudioContext.prototype.resume;AudioContext.prototype.resume=function(){if(tap)this._t=1;return this._t?resume.call(this):Promise.reject(new DOMException('blocked','NotAllowedError'))};})()`;
+const ch = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--no-first-run', '--mute-audio', '--use-angle=metal', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const u = await new Promise(r => { let b = ''; ch.stderr.on('data', d => { b += d; const m = b.match(/ws:\/\/\S+/); if (m) r(m[0]); }); }), ws = new WebSocket(u); await new Promise(r => ws.onopen = r); let id = 0; const P = new Map(), errors = []; ws.onmessage = m => { const d = JSON.parse(m.data); if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description); if (P.has(d.id)) P.get(d.id)(d.result || d.error); };
+const raw = (method, params = {}, sessionId) => new Promise(r => { P.set(++id, r); ws.send(JSON.stringify({ id, method, params, sessionId })); });
+async function visit(url, steps) {
+  const { browserContextId } = await raw('Target.createBrowserContext'), { targetId } = await raw('Target.createTarget', { url: 'about:blank', browserContextId }), { sessionId } = await raw('Target.attachToTarget', { targetId, flatten: true }), S = (m, p) => raw(m, p, sessionId), js = async e => (await S('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true })).result?.value;
+  await S('Runtime.enable'); await S('Page.enable'); await S('Emulation.setFocusEmulationEnabled', { enabled: true }); await S('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }); await S('Emulation.setTouchEmulationEnabled', { enabled: true }); await S('Page.addScriptToEvaluateOnNewDocument', { source: RULES }); await S('Page.navigate', { url }); await sleep(2200);
+  const tap = async sel => { const b = await js(`(()=>{const b=document.querySelector('${sel}').getBoundingClientRect();return [b.left+b.width/2,b.top+b.height/2]})()`); await S('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b[0], y: b[1] }] }); await S('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
+  const heard = () => js(`JSON.stringify({voice:!!LH.voice.audible,speaking:LH.voice.speaking,music:LH.audio.playingMusic||null,blocked:SOUND.blocked.length})`).then(JSON.parse); const r = await steps({ tap, js, heard }); await raw('Target.closeTarget', { targetId }); return r;
+}
+let bad = 0; const check = (name, ok, extra) => { if (!ok) bad++; console.log((ok ? '  ok      ' : '  SILENT  ') + name + (ok ? '' : '   ' + JSON.stringify(extra))); };
+await Promise.all([
+  visit(base + '/', async t => { await t.tap('#intro .go'); await sleep(1800); let h = await t.heard(); check('first visit: narrator, page 1', h.voice, h); check('first visit: music', h.music === 'autumn', h); await t.tap('#intro .go'); await sleep(1800); h = await t.heard(); check('first visit: narrator, page 2', h.voice, h); }),
+  visit(base + '/?night=1&phase=letter', async t => { await t.tap('#start'); await sleep(6200); const h = await t.heard(); check('night 1: Tove reads the letter', h.voice, h); await t.tap('#letter .go'); await sleep(4200); const l = await t.heard(); check('night 1: logbook question', l.voice || !l.speaking, l); await t.tap('#log .go'); await sleep(4500); const m = await t.heard(); check('night 1: morning music', m.music === 'dawn', m); }),
+  visit(base + '/?night=20', async t => { await t.tap('#start'); await sleep(5200); const h = await t.heard(); check('night 20: evening read aloud', h.voice, h); check('night 20: season music', h.music === 'spring', h); }),
+  visit(base + '/?night=30&phase=letter', async t => { await t.tap('#start'); await sleep(16500); const h = await t.heard(); check('night 30: second speaker', h.voice || h.speaking, h); await t.tap('#sound'); await sleep(600); check('mute still works', await t.js('LH.audio.muted'), h); })
+]);
+console.log(errors.length ? 'errors: ' + errors.join('\n') : 'no script errors'); ws.close(); const gone = new Promise(q => ch.on('exit', q)); ch.kill(); await gone; fs.rmSync(prof, { recursive: true, force: true, maxRetries: 5 }); process.exit(bad || errors.length ? 1 : 0);
