@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>The Last Lighthouse</title>
+<meta name="description" content="A slow game about keeping a light. One night a day, one thing at a time.">
+<meta name="theme-color" content="#0a1222">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c1628'/%3E%3Cpath d='M13 13h6l2 15H11z' fill='%23c9d0dc'/%3E%3Cpath d='M12.300 18h7.400l.7 5h-8.800z' fill='%23a3433a'/%3E%3Ccircle cx='16' cy='9' r='3.500' fill='%23ffd58a'/%3E%3Cpath d='M19 9l12-5v10z' fill='%23ffd58a' opacity='.45'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css?v=9">
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<canvas id="scene" role="img" aria-label="A lighthouse on a small island at night"></canvas>
+<div id="veil" class="on"></div>
+
+<header id="task"><h2></h2><p></p></header>
+<p id="line" role="status"></p>
+
+<div id="corner">
+  <button id="help" title="How to play" aria-label="How to play"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.200"/><path d="M9.400 9.500c.2-3.600 5.500-3.300 5.300 0-.1 2-2.600 2.100-2.700 4.200"/><circle cx="12" cy="16.900" r=".55" class="dot"/></svg></button>
+  <button id="sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="body" d="M3.500 9.300v5.400h3.700l5 4.300V5L7.200 9.300z"/><g class="on"><path d="M15.300 9.200c1.500 1.600 1.500 4 0 5.600M17.900 6.700c2.900 3 2.900 7.600 0 10.600"/></g><g class="off"><path d="M15.700 9.300l5.400 5.400M21.100 9.300l-5.400 5.400"/></g></svg><span></span></button>
+</div>
+
+<main id="home">
+  <h1>The Last Lighthouse</h1>
+  <p class="where"></p>
+  <p id="blurb">A slow game. One night a day, one thing at a time.</p>
+  <p id="later" hidden>The lamp is resting. The next night begins tomorrow.</p>
+  <button id="start" class="go">Light the lamp</button>
+  <nav>
+    <button id="shelfBtn" hidden>Things from the shore</button>
+    <button id="bookBtn" hidden>Logbook</button>
+    <button id="again" hidden>Begin again</button>
+    <button id="howBtn">How to play</button>
+    <button id="full">Full screen</button>
+  </nav>
+  <p id="nosave" hidden>This browser is not letting the game save, so your nights will be forgotten when you close it.</p>
+</main>
+
+<section id="intro" class="panel" aria-live="polite">
+  <p class="when"></p><div class="text"></div><p class="tip"></p>
+  <div class="row"><button class="go"></button><button id="skip">Skip</button></div>
+</section>
+
+<section id="card" class="panel"><p class="when"></p><div class="text"></div><button class="go">Go up</button></section>
+
+<section id="letter" class="panel">
+  <div class="inner">
+    <p class="when"></p>
+    <div class="thing"><div class="icon"></div><p class="name"></p></div>
+    <div class="paper"></div>
+    <div class="note"></div>
+    <button class="go">Open the logbook</button>
+  </div>
+</section>
+
+<section id="log" class="panel">
+  <p class="when"></p>
+  <label for="entry"></label>
+  <textarea id="entry" rows="2" maxlength="280" spellcheck="false" autocomplete="off"></textarea>
+  <p class="before" hidden></p>
+  <button class="go">Close the book</button>
+</section>
+
+<section id="morning" class="panel"><p class="when"></p><div class="text"></div><button class="go">Rest</button></section>
+
+<dialog id="how" class="sheet small"><h2>How to play</h2><div class="lines"></div><button class="close go">Back to the light</button></dialog>
+<dialog id="shelf" class="sheet"><h2>Things from the shore</h2><p class="empty">Nothing has washed up yet.</p><div class="grid"></div><div class="read"></div><button class="close">Close</button></dialog>
+<dialog id="book" class="sheet"><h2>Logbook</h2><p class="empty">Nothing written yet.</p><div class="entries"></div><button class="close">Close</button></dialog>
+<dialog id="restart" class="sheet small"><h2>Begin again from the first night?</h2><p>The letters come in the same order. The weather, the ships, the work and what you see at sea will be different. Your logbook is kept.</p><button id="restartYes" class="go">Begin again</button><button class="close">Stay here</button></dialog>
+
+<script src="js/story.js?v=9"></script>
+<script src="js/roll.js?v=9"></script>
+<script src="js/icons.js?v=9"></script>
+<script src="js/sky.js?v=9"></script>
+<script src="js/scene.js?v=9"></script>
+<script src="js/paint.js?v=9"></script>
+<script src="js/audio.js?v=9"></script>
+<script src="voice/manifest.js?v=9"></script>
+<script src="js/voice.js?v=9"></script>
+<script src="js/chores.js?v=9"></script>
+<script src="js/watch.js?v=9"></script>
+<script src="js/game.js?v=9"></script>
+</body>
+</html>
