@@ -53,4 +53,5 @@ With the game served on port 8461 and Google Chrome installed:
   lamp out), and save a contact sheet per night. Add `--size 390x844` for a phone, `--run 2 --seed 9` for another playthrough
 - `node tools/realtime.mjs 4` plays one night in real time with real mouse and key events
 - `node tools/iphone-sound.mjs` recreates the iPhone's sound rules and checks that every voice and the music are heard
+- `node tools/saving.mjs` tries to lose the player's progress with old tabs, two copies at once and a tab kept overnight
 - `node tools/check-rolls.mjs` rolls 2,000 playthroughs and checks that weather, ships and story never contradict each other

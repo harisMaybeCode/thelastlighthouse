@@ -10,7 +10,14 @@
   const fresh = () => ({ v: 1, night: 1, phase: 0, day: null, run: 1, seed: Math.floor(Math.random() * 1e9), logs: [], best: 0, sound: true, intro: false });
   let save = fresh(); if (!preview) try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 1) save = Object.assign(fresh(), s); } catch (e) { console.warn('Could not read the saved game:', e); }
   if (preview) { save.night = preview; save.run = parseInt(params.get('run'), 10) || 1; if (params.has('seed')) save.seed = parseInt(params.get('seed'), 10) || 1; }
-  const keep = () => { if (!canSave) return; try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { canSave = false; $('#nosave').hidden = false; } };
+  /* The game may be open in several tabs, some of them days old. Whatever has got furthest wins, and no logbook line is ever dropped. */
+  const rank = s => s.run * 1e6 + s.night * 100 + s.phase, lineKey = l => [l.run, l.n, l.date, l.min, l.text].join('|');
+  function sync() {
+    if (!canSave) return; let st = null; try { st = JSON.parse(localStorage.getItem(KEY)); } catch (e) { return; } if (!st || st.v !== 1) return; st = Object.assign(fresh(), st);
+    const seen = new Set(), logs = [...st.logs, ...save.logs].filter(l => !seen.has(lineKey(l)) && seen.add(lineKey(l)));
+    if (rank(st) >= rank(save)) { const { sound, intro } = save; Object.assign(save, st, { sound, intro: intro || st.intro }); } else save.intro = save.intro || st.intro; save.logs = logs; save.best = Math.max(save.best, st.best);
+  }
+  const keep = () => { if (!canSave) return; sync(); try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { canSave = false; $('#nosave').hidden = false; } };
   /* A new day starts at four in the morning, so a late night still counts as the same one. */
   const today = () => { const d = new Date(Date.now() - 4 * 3600e3); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const waiting = () => save.day === today();
@@ -45,7 +52,7 @@
 
   /* ---------- leaving and coming back ---------- */
   function left() { inp.down = inp.space = false; inp.keys.clear(); LH.audio.away(true); LH.voice.hold(true); if (live() && !away) { away = true; relight = 0; awayCount++; act.slip(); } }
-  function back() { LH.audio.away(false); LH.voice.hold(false); }
+  function back() { LH.audio.away(false); LH.voice.hold(false); refresh(); }
   document.addEventListener('visibilitychange', () => document.hidden ? left() : back()); addEventListener('blur', left); addEventListener('focus', back);
 
   /* ---------- page pieces ---------- */
@@ -92,7 +99,7 @@
   async function playNight() {
     const n = save.night, c = LH.roll(n, save.seed, save.run); LH.now = c; awayCount = save.phase ? save.away || 0 : 0; kept = save.phase ? save.kept || 0 : 0; LH.audio.start(); LH.audio.music(c.season);
     const only = params.get('phase'); let ph = preview && only ? { chores: 1, watch: 4, letter: 5, log: 6, end: 7 }[only] || 0 : save.phase;
-    const at = p => { save.phase = p; save.kept = kept; save.away = awayCount; keep(); };
+    const run = save.run, mine = () => save.night === n && save.run === run, at = p => { if (!mine()) return; save.phase = p; save.kept = kept; save.away = awayCount; keep(); if (p === 1 && navigator.storage && navigator.storage.persist && !/Firefox/.test(navigator.userAgent)) navigator.storage.persist().catch(() => { }); };
     panel(null); $('#home').classList.remove('on'); await veil(true); goal.dawn = 0; view.dawn = 0; dress(c); document.body.classList.remove('day');
     if (ph < 1) { mode = 'quiet'; $('#card .when').textContent = `${nightName(n)} · ${LH.SEASON_NAME[c.season]}`; reveal($('#card .text'), paras(c.open + (c.small && save.run > 1 ? '\n\n' + c.small : '')), 1.6); view.beamInt = 0; view.glow = 0; view.fog = c.fog * .5; view.aurora = c.event === 'aurora' ? .55 : 0; view.bio = c.event === 'glow' ? .7 : 0; panel('card'); LH.voice.say([c.open].concat(save.run > 1 ? c.small : []), 1.6); await veil(false); await click('#card button'); LH.voice.stop(); panel(null); at(1); ph = 1; await veil(true); }
     const list = preview && params.has('chores') ? params.get('chores').split(',') : ['stairs'].concat(c.chores); while (ph < 4) { await doChore(list[ph - 1], c); ph++; at(ph); }
@@ -104,12 +111,12 @@
     if (ph < 6) { view.glow = .5; view.fog = .45; letter(c); await veil(false); await click('#letter button'); LH.voice.stop(); panel(null); ph = 6; at(6); await wait(.9); }
     if (ph < 7) {
       const old = save.logs.filter(l => l.n === n && l.run < save.run && l.text).pop(); view.glow = .5; $('#veil').classList.remove('on'); $('#log .when').textContent = `Logbook, ${nightName(n).toLowerCase()}`; $('#log label').textContent = c.ask; const ta = $('#log textarea'); ta.value = ''; $('#log .before').hidden = !old; if (old) $('#log .before').textContent = `Last time, on this night, you wrote: “${old.text}”`;
-      const b = $('#log button'), lab = () => b.textContent = ta.value.trim() ? 'Close the book' : 'Leave it blank tonight'; ta.oninput = lab; lab(); panel('log'); LH.voice.say(c.ask, 1.2); setTimeout(() => ta.focus({ preventScroll: true }), 900); await click('#log button'); LH.voice.stop(); LH.audio.paper(); save.logs.push({ run: save.run, n, date: today(), text: ta.value.trim(), min: Math.round(kept / 60), away: awayCount }); ta.blur();
+      const b = $('#log button'), lab = () => b.textContent = ta.value.trim() ? 'Close the book' : 'Leave it blank tonight'; ta.oninput = lab; lab(); panel('log'); LH.voice.say(c.ask, 1.2); setTimeout(() => ta.focus({ preventScroll: true }), 900); await click('#log button'); LH.voice.stop(); LH.audio.paper(); save.logs.push({ run, n, date: today(), text: ta.value.trim(), min: Math.round(kept / 60), away: awayCount }); ta.blur();
     }
     // morning
-    const mins = Math.round(kept / 60); save.night = n + 1; save.phase = 0; save.day = today(); save.best = Math.max(save.best, n); keep(); panel(null); await wait(1); goal.dawn = 1; goal.precip = 0; view.glow = 0; LH.audio.music('dawn'); document.body.classList.add('day');
+    const mins = Math.round(kept / 60); if (mine()) { save.night = n + 1; save.phase = 0; save.day = today(); } save.best = Math.max(save.best, n); keep(); panel(null); await wait(1); goal.dawn = 1; goal.precip = 0; view.glow = 0; LH.audio.music('dawn'); document.body.classList.add('day');
     $('#morning .when').textContent = n === 30 ? 'Morning, after thirty nights' : 'Morning'; const tally = mins > 0 ? `${words(mins, 'minute', 'minutes').replace(/^./, x => x.toUpperCase())} of light.` + (awayCount ? ` You left ${awayCount === 1 ? 'once' : awayCount === 2 ? 'twice' : words(awayCount, 'time', 'times')}.` : ' You never left.') : '';
-    const close = n === 30 ? ['The story ends here. The light does not. Come back for quiet nights, or begin again.'] : [preview ? 'This was a preview night, so nothing has been saved.' : 'The next night begins tomorrow.'];
+    const close = n === 30 ? ['Saved. The story ends here. The light does not. Come back for quiet nights, or begin again.'] : [preview ? 'This was a preview night, so nothing has been saved.' : canSave ? 'Saved. The next night begins tomorrow.' : 'The next night begins tomorrow.'];
     reveal($('#morning .text'), [tally, ...close].filter(Boolean).flatMap(paras), 1.8); await wait(4); panel('morning'); await click('#morning button'); panel(null); kept = 0; if (preview) save.day = null, save.night = n; home();
   }
 
@@ -121,10 +128,15 @@
 
   /* ---------- home ---------- */
   function home() {
-    mode = 'home'; act = null; const w = waiting() && !preview, c = LH.roll(save.night, save.seed, save.run); dress(c); view.fog = .42; $('#veil').classList.remove('on'); goal.dawn = w ? 1 : 0; if (w) goal.precip = 0; document.body.classList.toggle('day', w);
+    shownAs = standing(); mode = 'home'; act = null; $('#kept').textContent = preview ? 'This is a preview. Nothing in it is saved.' : !canSave ? '' : save.phase ? `Your place is saved, ${PLACE[save.phase] || 'part of the way'}.` : save.night > 1 ? 'Your nights are saved in this browser.' : ''; const w = waiting() && !preview, c = LH.roll(save.night, save.seed, save.run); dress(c); view.fog = .42; $('#veil').classList.remove('on'); goal.dawn = w ? 1 : 0; if (w) goal.precip = 0; document.body.classList.toggle('day', w);
     const mid = save.phase > 0; $('#home .where').textContent = w ? `${words(save.night - 1, 'night', 'nights').replace(/^./, x => x.toUpperCase())} kept` : `${nightName(save.night)} · ${LH.SEASON_NAME[c.season]}`;
     $('#start').hidden = w; $('#start').textContent = mid ? 'Go back up' : save.night === 1 && save.run === 1 ? 'Light the lamp' : 'Go up to the light'; $('#later').hidden = !w; const some = save.logs.length > 0 || save.night > 1; $('#shelfBtn').hidden = $('#bookBtn').hidden = !some; $('#again').hidden = !(save.night > 1); $('#blurb').hidden = save.night > 1 || save.run > 1; $('#home').classList.add('on');
   }
+  /* Coming back to an old tab, or the next morning: show how things really stand. */
+  const standing = () => [save.run, save.night, save.phase, waiting()].join(); let shownAs = '';
+  function refresh() { const was = save.sound; let heard = was; try { heard = canSave ? (JSON.parse(localStorage.getItem(KEY)) || save).sound !== false : was; } catch (e) { } sync(); if (heard !== was) toggleSound(); if (mode === 'home' && standing() !== shownAs) home(); }
+  addEventListener('storage', e => { if (e.key === KEY) refresh(); }); setInterval(() => { if (!document.hidden && mode === 'home') refresh(); }, 20000);
+  const PLACE = ['', 'at the foot of the stairs', 'after the stairs', 'after the first job', 'with the ship still to come', 'with the letter still to read', 'at the logbook'];
   const closeSheets = () => document.querySelectorAll('.sheet').forEach(s => { if (s.open) s.close(); });
   function shelf() {
     const last = Math.min(30, save.night - 1), box = $('#shelf .grid'), got = LH.NIGHTS.slice(0, last).map((x, i) => [x, i + 1]).filter(x => x[0].object); $('#shelf .empty').hidden = got.length > 0; $('#shelf .read').replaceChildren();
