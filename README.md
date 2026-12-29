@@ -1,6 +1,7 @@
 # The Last Lighthouse
 
 Play it: https://the-last-lighthouse.netlify.app
+It works in the browser on computers and phones, best with sound on.
 
 A slow browser game about paying attention. You keep the light on a small island for thirty nights,
 one night per real day. Each night: climb the stairs, do two chores one at a time, then hold the beam
